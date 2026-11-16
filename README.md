@@ -152,6 +152,8 @@ Fixtures use random credentials and unique test-only users; those users are deac
 
 The guarded Playwright suite covers login/logout **and the temporary login throttle** (identical 401s below the threshold, then JSON 429 with `Retry-After`, the UI countdown and no automatic password resubmission), user creation and membership role/status changes, platform-admin attachment, immediate self-access loss, customer creation **and edit**, draft invoice creation **and edit**, issuance, separate-user payment verification, allocation with uncertain-response replay, reversal, reports filters/pagination/isolation, cross-company denials, and desktop/mobile layout. These tests complement, rather than replace, mocked frontend unit tests.
 
+Re-verified on 2026-11-16 against the current HTTPS/throttling build: Flyway V1–V9 migrated and validated; both SQL privilege suites passed, including all 22 direct runtime denials; the guarded suite passed 6 HTTP and 2 HTTPS tests; the documented database-independent backend regressions passed 46/46; and frontend typecheck, 64 unit tests and the production build passed. Both backends started with the restricted runtime login and the normal startup guard active. Read-only inspection confirmed `cpdts_dev` remained at V9 with `cpdts_app` and its existing platform administrator; neither it nor retained `cpdts_test` was modified.
+
 Database-independent backend regressions can be run with:
 
 ```powershell
