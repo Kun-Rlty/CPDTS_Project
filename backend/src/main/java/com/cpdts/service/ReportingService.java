@@ -25,6 +25,8 @@ import com.cpdts.web.PaymentManagementController.PaymentDto;
 import com.cpdts.web.ReportingController.Basis;
 import com.cpdts.web.ReportingController.CustomerDebt;
 import com.cpdts.web.ReportingController.Dashboard;
+import com.cpdts.web.ReportingController.CustomerStatement;
+import com.cpdts.web.NotFoundException;
 import com.cpdts.web.ReportingController.Page;
 
 @Service
@@ -184,6 +186,46 @@ public class ReportingService {
                     + " ORDER BY p.received_at DESC, p.id DESC LIMIT ? OFFSET ?",
                     (rs, n) -> PaymentManagementService.mapPayment(rs), queryArgs.toArray());
             return result(basis, items, pg, count);
+        });
+    }
+
+    public CustomerStatement statement(long companyId, long customerId, Integer invoicePage,
+            Integer paymentPage, Integer size) {
+        return snapshot.execute(tx -> {
+            authorize(companyId);
+            int[] ip = pagination(invoicePage, size), pp = pagination(paymentPage, size);
+            Basis b = basis("CURRENT_BALANCE", null, null);
+            CustomerDebt customer = jdbc.query(CTE + """
+                    SELECT c.id, c.customer_code, c.display_name, c.status,
+                           coalesce((SELECT sum(balance) FROM invoice_balances WHERE customer_id=c.id),0) outstanding,
+                           coalesce((SELECT sum(balance) FROM invoice_balances WHERE customer_id=c.id AND due_date < ?),0) overdue,
+                           coalesce((SELECT sum(credit) FROM payment_balances WHERE customer_id=c.id),0) credit
+                    FROM customers c WHERE c.company_id=? AND c.id=?
+                    """, (rs, n) -> new CustomerDebt(rs.getLong("id"), rs.getString("customer_code"),
+                            rs.getString("display_name"), rs.getString("status"), rs.getBigDecimal("outstanding"),
+                            rs.getBigDecimal("overdue"), rs.getBigDecimal("credit")),
+                    companyId, companyId, b.businessDate(), companyId, customerId).stream().findFirst()
+                    .orElseThrow(() -> new NotFoundException("Customer not found"));
+            long invoiceCount = jdbc.queryForObject("SELECT count(*) FROM invoices WHERE company_id=? AND customer_id=?",
+                    Long.class, companyId, customerId);
+            List<InvoiceSummaryDto> invoiceRows = jdbc.query("""
+                    SELECT i.id, i.invoice_number, i.customer_id, i.issue_date, i.due_date,
+                           i.currency_code, i.status, i.total_amount, i.description,
+                           i.issued_at, i.voided_at, i.created_at, i.updated_at,
+                           c.customer_code, c.display_name AS customer_name, %s AS allocated_amount
+                    FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id
+                    WHERE i.company_id=? AND i.customer_id=? ORDER BY i.issue_date DESC, i.id DESC LIMIT ? OFFSET ?
+                    """.formatted(InvoiceManagementService.ALLOCATED_SUM_SQL),
+                    (rs,n) -> InvoiceManagementService.mapSummary(rs,b.businessDate()),
+                    companyId, customerId, ip[1], (long) ip[0]*ip[1]);
+            long paymentCount = jdbc.queryForObject("SELECT count(*) FROM payments WHERE company_id=? AND customer_id=?",
+                    Long.class, companyId, customerId);
+            List<PaymentDto> paymentRows = jdbc.query(PaymentManagementService.PAYMENT_SELECT + """
+                    WHERE p.company_id=? AND p.customer_id=? ORDER BY p.received_at DESC,p.id DESC LIMIT ? OFFSET ?
+                    """, (rs,n) -> PaymentManagementService.mapPayment(rs),
+                    companyId, customerId, pp[1], (long) pp[0]*pp[1]);
+            return new CustomerStatement(b, customer, result(b, invoiceRows, ip, invoiceCount),
+                    result(b, paymentRows, pp, paymentCount));
         });
     }
 

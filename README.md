@@ -324,3 +324,7 @@ The command prompts for email, full name and password (twice) with no echo. The 
 
 ## Safety
 Do not commit passwords, database credentials, `.env`, customer payment data, private keys, certificates or the real proxy boundary token. The `*.example` files are templates only. Local database credentials belong only in the gitignored `.env.backend`, which is read through environment variables (`CPDTS_DB_URL`, `CPDTS_DB_USER`, `CPDTS_DB_PASSWORD`) and never printed. Automated browser tests run only against disposable `cpdts_lp_*` databases created and removed by the guarded runner; they never target `cpdts_dev` or the retained `cpdts_test`. Local HTTPS certificates are generated under the disposable run directory (or another directory outside the repository) and are never committed.
+
+### Customer statements and CSV exports (production-readiness branch)
+
+Open Reports → Customer debt → a customer name to view the current balances and complete invoice/payment histories, with independent pagination. Draft and voided invoices do not carry debt. Use **Export CSV** in the report or statement to download up to 2,000 matching data rows (not merely the visible page). Exports require REPORT_VIEW, an active company context and CSRF; the server creates an audit event and streams a no-store attachment. CSV preserves decimal text and prevents formula injection; do not share downloaded files with unauthorized people. Current balance/status figures are not as-of historical balances. Native XLSX and PDF are not included in this increment. No deployment is implied.

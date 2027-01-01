@@ -23,6 +23,7 @@ export type CreateMember = { email: string; role: string; fullName?: string; pas
 export type ReportBasis = { businessDate: string; observedAt: string; zone: string; kind: string; currency: string; from: string | null; to: string | null }
 export type ReportPage<T> = { basis: ReportBasis; items: T[]; page: string; size: string; totalElements: string; totalPages: string }
 export type CustomerDebt = { customerId: string; customerCode: string | null; customerName: string; customerStatus: string; outstandingAmount: string; overdueAmount: string; unallocatedCredit: string }
+export type CustomerStatement = { basis: ReportBasis; customer: CustomerDebt; invoices: ReportPage<Invoice>; payments: ReportPage<PaymentRecord> }
 export type ReportKind = 'customers' | 'invoices' | 'payments'
 export type ReportFilters = { q: string; customerId: string; overdueOnly: string; status: string; method: string; from: string; to: string }
 
@@ -64,6 +65,30 @@ export const api = {
     keys.forEach(key => { if (filters[key]) params.set(key, filters[key]) })
     const path = kind === 'customers' ? 'debt/customers' : kind === 'invoices' ? 'debt/invoices' : 'payments'
     return request<ReportPage<CustomerDebt | Invoice | PaymentRecord>>(`/companies/${encodeURIComponent(company)}/reports/${path}?${params}`, { signal })
+  },
+  exportReportCsv: async (company: string, kind: ReportKind | 'statement', filters: Partial<ReportFilters>, signal: AbortSignal) => {
+    const token = await csrf()
+    const payload = { kind, ...(filters.q ? { q: filters.q } : {}),
+      ...(filters.customerId ? { customerId: new LosslessNumber(filters.customerId) } : {}),
+      ...(kind === 'invoices' && filters.overdueOnly ? { overdueOnly: true } : {}),
+      ...(kind === 'payments' ? { ...(filters.status ? { status: filters.status } : {}),
+        ...(filters.method ? { method: filters.method } : {}),
+        ...(filters.from ? { from: filters.from } : {}), ...(filters.to ? { to: filters.to } : {}) } : {}) }
+    const response = await fetch(`/api/v1/companies/${encodeURIComponent(company)}/reports/exports/csv`, {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
+      headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token }, body: stringify(payload),
+    })
+    if (!response.ok) {
+      let message = 'Unable to export report.'
+      try { const body = await response.json(); if (typeof body.message === 'string') message = body.message } catch { /* safe fallback */ }
+      throw new ApiError(response.status, message)
+    }
+    if (!response.headers.get('content-type')?.startsWith('text/csv')) throw new Error('Unexpected export response')
+    return response.blob()
+  },
+  customerStatement: (company: string, customer: string, invoicePage: number, paymentPage: number, signal: AbortSignal) => {
+    const params = new URLSearchParams({ invoicePage: String(invoicePage), paymentPage: String(paymentPage), size: '20' })
+    return request<CustomerStatement>(`/companies/${encodeURIComponent(company)}/reports/customers/${encodeURIComponent(customer)}/statement?${params}`, { signal })
   },
   payments: (id: string, from: string, to: string, signal: AbortSignal) => {
     const query = new URLSearchParams({ from, to, size: '10' })

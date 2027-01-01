@@ -141,6 +141,57 @@ class ReportingEndpointTest extends CpdtsIntegrationTest {
     }
 
     @Test
+    void customerStatementIncludesAllStatesAndReconcilesCurrentTotals() throws Exception {
+        long c = customer(jmx, "Statement customer", "ACTIVE");
+        long foreign = customer(kam, "Foreign company", "ACTIVE");
+        long issued = invoice(c, "SI-1", "2026-05-09", "ISSUED", 100);
+        invoice(c, "SI-2", "2026-05-10", "DRAFT", 900);
+        invoice(c, "SI-3", "2026-05-09", "VOIDED", 800);
+        long verified = payment(c, "SP-1", 50, "VERIFIED", "2026-05-09T21:00:00Z");
+        allocate(c, verified, issued, 30);
+        payment(c, "SP-2", 20, "PENDING_VERIFICATION", "2026-05-10T21:00:00Z");
+        String path = base() + "/reports/customers/" + c + "/statement";
+        String result = mockMvc.perform(get(path).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.invoices.totalElements").value(3))
+                .andExpect(jsonPath("$.payments.totalElements").value(2))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(money(result, "$.customer.outstandingAmount")).isEqualByComparingTo("70");
+        assertThat(money(result, "$.customer.overdueAmount")).isEqualByComparingTo("70");
+        assertThat(money(result, "$.customer.unallocatedCredit")).isEqualByComparingTo("20");
+        mockMvc.perform(get(path).param("size", "1").param("invoicePage", "1").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.invoices.items.length()").value(1))
+                .andExpect(jsonPath("$.payments.items.length()").value(1));
+        mockMvc.perform(get(path).param("size", "101").session(session)).andExpect(status().isBadRequest());
+        mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(base() + "/reports/customers/" + foreign + "/statement").session(session))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/companies/" + kam + "/reports/customers/" + foreign + "/statement").session(session))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void exportIsScopedAuditedAndRequiresCsrf() throws Exception {
+        long c = customer(jmx, "=HYPERLINK(1)", "ACTIVE");
+        customer(kam, "Foreign export row", "ACTIVE");
+        invoice(c, "EXPORT-1", "2026-05-09", "ISSUED", 100);
+        String path = base() + "/reports/exports/csv";
+        String body = "{\"kind\":\"customers\"}";
+        mockMvc.perform(post(path).session(session).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        String csv = mockMvc.perform(post(path).session(session).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(csv).contains("'=HYPERLINK(1)").contains("100.00").doesNotContain("Foreign export row");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_user_id=? AND company_id=? AND action='REPORT_EXPORTED'",
+                Long.class,user,jmx)).isEqualTo(1);
+        mockMvc.perform(post("/api/v1/companies/" + kam + "/reports/exports/csv").session(session).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        mockMvc.perform(post(path).session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"kind\":\"statement\",\"customerId\":" + c + "}")).andExpect(status().isOk());
+    }
+
+    @Test
     void scopesAndValidatesReportRequests() throws Exception {
         mockMvc.perform(get(base() + "/dashboard")).andExpect(status().isUnauthorized());
         for (String suffix : new String[] { "/dashboard", "/reports/debt/customers", "/reports/debt/invoices", "/reports/payments" }) {

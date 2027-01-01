@@ -53,6 +53,20 @@ public class ReportingController {
         return service.payments(companyId, page, size, q, status, method, customerId, from, to);
     }
 
+    @GetMapping("/reports/customers/{customerId}/statement")
+    public CustomerStatement statement(@PathVariable long companyId, @PathVariable long customerId,
+            @RequestParam(required = false) Integer invoicePage,
+            @RequestParam(required = false) Integer paymentPage,
+            @RequestParam(required = false) Integer size) {
+        return service.statement(companyId, customerId, invoicePage, paymentPage, size);
+    }
+
+    /** Current balances plus independently paginated complete invoice/payment histories.
+     *  This is not an as-of-date ledger. Draft/void invoices show zero debt.
+     */
+    public record CustomerStatement(Basis basis, CustomerDebt customer,
+            Page<InvoiceSummaryDto> invoices, Page<PaymentDto> payments) { }
+
     public record Basis(String kind, Instant observedAt, LocalDate businessDate, String zone,
             String currency, LocalDate from, LocalDate to) { }
     public record Dashboard(Basis basis, long outstandingInvoiceCount, BigDecimal outstandingAmount,
