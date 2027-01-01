@@ -956,6 +956,17 @@ public class PaymentManagementService {
     }
 
     /** The authenticated actor, taken from the session security context. */
+    /** Advisory check only: a duplicate reference may be legitimate. No balance changes. */
+    public boolean potentialDuplicateReference(long companyId, String reference) {
+        accessControlService.requirePermission(currentActorId(), companyId, Permissions.PAYMENT_RECORD);
+        if (reference == null || reference.isBlank()) return false;
+        String value = reference.trim();
+        if (value.length() > 100) throw new IllegalArgumentException("Reference exceeds 100 characters");
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM payments WHERE company_id=? AND lower(btrim(reference_number))=lower(?))
+            """,Boolean.class,companyId,value));
+    }
+
     private static long currentActorId() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null

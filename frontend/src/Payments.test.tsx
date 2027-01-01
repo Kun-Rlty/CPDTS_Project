@@ -5,12 +5,12 @@ import App from './App'
 import { api, ApiError, type PaymentDetail, type Session } from './api'
 import { operationFor } from './paymentOperation'
 
-vi.mock('./api', async original => ({ ...(await original<typeof import('./api')>()), api: { me: vi.fn(), logout: vi.fn(), dashboard: vi.fn(), payments: vi.fn(), customers: vi.fn(), invoices: vi.fn(), paymentList: vi.fn(), paymentDetail: vi.fn(), recordPayment: vi.fn(), allocatePayment: vi.fn(), paymentAction: vi.fn() } }))
+vi.mock('./api', async original => ({ ...(await original<typeof import('./api')>()), api: { me: vi.fn(), logout: vi.fn(), dashboard: vi.fn(), payments: vi.fn(), customers: vi.fn(), invoices: vi.fn(), paymentList: vi.fn(), paymentDetail: vi.fn(), checkPaymentReference: vi.fn(), recordPayment: vi.fn(), allocatePayment: vi.fn(), paymentAction: vi.fn() } }))
 const company = { id: '1', code: 'JMX', displayName: 'Jeimax', role: 'FINANCE_OFFICER', permissions: ['RECORD_VIEW', 'PAYMENT_RECORD', 'PAYMENT_VERIFY', 'PAYMENT_REVERSE'] }
 const session: Session = { user: { id: '1', email: 'user@example.test', fullName: 'User', platformAdmin: false }, companies: [company] }
 const pending: PaymentDetail = { payment: { id: '10', paymentNumber: 'PAY-10', customerId: '20', customerName: 'Alpha', customerCode: null, amount: '10.00', status: 'PENDING_VERIFICATION', method: 'CASH', receivedAt: '2026-05-09T21:00:00Z', recordedBy: '2', recordedByName: 'Other user', referenceNumber: null, notes: null, allocatedAmount: '0', availableCredit: '0', reversedAt: null, reversedBy: null, reversalReason: null }, verifications: [], allocations: [] }
 const verified: PaymentDetail = { ...pending, payment: { ...pending.payment, status: 'VERIFIED', availableCredit: '10.00' } }
-beforeEach(() => { vi.resetAllMocks(); sessionStorage.clear(); vi.mocked(api.me).mockResolvedValue(session); vi.mocked(api.paymentList).mockResolvedValue({ items: [pending.payment], totalElements: '1', totalPages: '1' }); vi.mocked(api.paymentDetail).mockResolvedValue(pending); vi.mocked(api.paymentAction).mockResolvedValue(verified); vi.mocked(api.customers).mockResolvedValue({ items: [{ id: '20', customerCode: null, displayName: 'Alpha', phone: null, email: null, address: null, notes: null, status: 'ACTIVE' }], page: '0', size: '20', totalElements: '1', totalPages: '1' }) })
+beforeEach(() => { vi.resetAllMocks(); sessionStorage.clear(); vi.mocked(api.me).mockResolvedValue(session); vi.mocked(api.paymentList).mockResolvedValue({ items: [pending.payment], totalElements: '1', totalPages: '1' }); vi.mocked(api.paymentDetail).mockResolvedValue(pending); vi.mocked(api.paymentAction).mockResolvedValue(verified); vi.mocked(api.checkPaymentReference).mockResolvedValue({potentialDuplicate:false}); vi.mocked(api.customers).mockResolvedValue({ items: [{ id: '20', customerCode: null, displayName: 'Alpha', phone: null, email: null, address: null, notes: null, status: 'ACTIVE' }], page: '0', size: '20', totalElements: '1', totalPages: '1' }) })
 afterEach(() => { cleanup(); sessionStorage.clear(); vi.restoreAllMocks() })
 function start() { render(<RouterProvider router={createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: ['/payments'] })} />) }
 async function open() { fireEvent.click(await screen.findByRole('button', { name: 'View PAY-10' }, { timeout: 5000 })); await screen.findByText('Payment details') }
@@ -128,4 +128,18 @@ it('ignores a late response after switching companies', async () => {
   expect(await screen.findByText('No payments found.')).toBeInTheDocument()
   resolveOld({ items: [pending.payment], totalElements: '1', totalPages: '1' })
   await waitFor(() => expect(screen.queryByText('PAY-10')).not.toBeInTheDocument())
+})
+
+it('warns about a reference already used before recording', async () => {
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(false)
+  vi.mocked(api.checkPaymentReference).mockResolvedValue({potentialDuplicate:true})
+  start();fireEvent.click(await screen.findByRole('button',{name:'Record payment'}))
+  await screen.findByRole('option',{name:'Alpha (ACTIVE)'})
+  fireEvent.change(screen.getByLabelText('Customer'),{target:{value:'20'}})
+  fireEvent.change(screen.getByLabelText('Amount (TZS)'),{target:{value:'10.00'}})
+  fireEvent.change(screen.getByLabelText('Received date (Tanzania)'),{target:{value:'2026-05-10'}})
+  fireEvent.change(screen.getByLabelText('Reference'),{target:{value:'REF-A'}})
+  fireEvent.click(screen.getAllByRole('button',{name:/^Record payment$/})[1])
+  await waitFor(()=>expect(confirm).toHaveBeenCalledWith(expect.stringContaining('already appears')))
+  expect(api.recordPayment).not.toHaveBeenCalled()
 })

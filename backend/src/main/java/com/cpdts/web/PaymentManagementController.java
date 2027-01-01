@@ -80,6 +80,15 @@ public class PaymentManagementController {
         return service.listPayments(companyId, page, size, q, status, customerId);
     }
 
+    /** POST avoids placing potentially sensitive payment references in a URL. */
+    @PostMapping("/reference-check")
+    public DuplicateReferenceResponse checkReference(@PathVariable long companyId, @RequestBody ReferenceRequest body) {
+        return new DuplicateReferenceResponse(service.potentialDuplicateReference(companyId, body == null ? null : body.reference()));
+    }
+
+    public record ReferenceRequest(String reference) { }
+    public record DuplicateReferenceResponse(boolean potentialDuplicate) { }
+
     @GetMapping("/{paymentId}")
     public PaymentDetailDto detail(@PathVariable long companyId,
             @PathVariable long paymentId) {

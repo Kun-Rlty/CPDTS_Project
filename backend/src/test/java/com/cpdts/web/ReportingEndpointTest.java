@@ -189,6 +189,12 @@ class ReportingEndpointTest extends CpdtsIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
         mockMvc.perform(post(path).session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"kind\":\"statement\",\"customerId\":" + c + "}")).andExpect(status().isOk());
+        mockMvc.perform(post(base() + "/reports/exports/xlsx").session(session).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        mockMvc.perform(post(base() + "/reports/exports/pdf").session(session).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_user_id=? AND company_id=? AND action='REPORT_EXPORTED'",
+                Long.class,user,jmx)).isEqualTo(4);
     }
 
     @Test

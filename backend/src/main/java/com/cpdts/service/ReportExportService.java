@@ -33,8 +33,9 @@ public class ReportExportService {
     }
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
-    public byte[] csv(long companyId, String kind, String q, Long customerId, boolean overdueOnly,
+    public byte[] export(long companyId, String format, String kind, String q, Long customerId, boolean overdueOnly,
             String status, String method, LocalDate from, LocalDate to) {
+        if (!List.of("csv", "xlsx", "pdf").contains(format)) throw new IllegalArgumentException("Unsupported export format");
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !(authentication.getPrincipal() instanceof CpdtsPrincipal p))
             throw new AccessDeniedException("no authenticated actor");
@@ -84,12 +85,17 @@ public class ReportExportService {
             }
             default -> throw new IllegalArgumentException("Unsupported report");
         }
-        byte[] result = encode(rows);
+        byte[] result = switch (format) {
+            case "csv" -> encode(rows);
+            case "xlsx" -> ReportDocumentEncoder.xlsx(rows);
+            case "pdf" -> ReportDocumentEncoder.pdf(rows, company, kind);
+            default -> throw new IllegalArgumentException("Unsupported export format");
+        };
         // No customer name, search terms, notes, or payment evidence are copied into this event.
         jdbc.update("""
                 INSERT INTO audit_logs(company_id,actor_user_id,action,entity_type,entity_id,after_data)
-                VALUES (?,?,'REPORT_EXPORTED','REPORT',?,jsonb_build_object('kind',?::text,'format','CSV','rows',?::integer))
-                """, companyId,p.userId(),"statement".equals(kind) ? customerId : null,kind,rows.size()-1);
+                VALUES (?,?,'REPORT_EXPORTED','REPORT',?,jsonb_build_object('kind',?::text,'format',?::text,'rows',?::integer))
+                """, companyId,p.userId(),"statement".equals(kind) ? customerId : null,kind,format.toUpperCase(java.util.Locale.ROOT),rows.size()-1);
         return result;
     }
 

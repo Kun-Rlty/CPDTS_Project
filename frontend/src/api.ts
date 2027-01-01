@@ -24,6 +24,8 @@ export type ReportBasis = { businessDate: string; observedAt: string; zone: stri
 export type ReportPage<T> = { basis: ReportBasis; items: T[]; page: string; size: string; totalElements: string; totalPages: string }
 export type CustomerDebt = { customerId: string; customerCode: string | null; customerName: string; customerStatus: string; outstandingAmount: string; overdueAmount: string; unallocatedCredit: string }
 export type CustomerStatement = { basis: ReportBasis; customer: CustomerDebt; invoices: ReportPage<Invoice>; payments: ReportPage<PaymentRecord> }
+export type AuditEvent = { id:string; actorId:string|null; actorName:string|null; action:string; entityType:string; entityId:string|null; occurredAt:string }
+export type AuditPage = {items:AuditEvent[]; page:string; size:string; totalElements:string; totalPages:string}
 export type ReportKind = 'customers' | 'invoices' | 'payments'
 export type ReportFilters = { q: string; customerId: string; overdueOnly: string; status: string; method: string; from: string; to: string }
 
@@ -58,6 +60,8 @@ export const api = {
     const token = await csrf()
     await request('/auth/logout', { method: 'POST', headers: { 'X-XSRF-TOKEN': token } })
   },
+  auditLog: (company: string, page: number, action:string, signal:AbortSignal) => request<AuditPage>(
+    `/companies/${encodeURIComponent(company)}/audit-log?${new URLSearchParams({page:String(page),size:'20',action})}`, {signal}),
   dashboard: (id: string, signal: AbortSignal) => request<Dashboard>(`/companies/${encodeURIComponent(id)}/dashboard`, { signal }),
   report: (company: string, kind: ReportKind, page: number, filters: ReportFilters, signal: AbortSignal) => {
     const params = new URLSearchParams({ page: String(page), size: '20' })
@@ -66,7 +70,7 @@ export const api = {
     const path = kind === 'customers' ? 'debt/customers' : kind === 'invoices' ? 'debt/invoices' : 'payments'
     return request<ReportPage<CustomerDebt | Invoice | PaymentRecord>>(`/companies/${encodeURIComponent(company)}/reports/${path}?${params}`, { signal })
   },
-  exportReportCsv: async (company: string, kind: ReportKind | 'statement', filters: Partial<ReportFilters>, signal: AbortSignal) => {
+  exportReport: async (company: string, format: 'csv' | 'xlsx' | 'pdf', kind: ReportKind | 'statement', filters: Partial<ReportFilters>, signal: AbortSignal) => {
     const token = await csrf()
     const payload = { kind, ...(filters.q ? { q: filters.q } : {}),
       ...(filters.customerId ? { customerId: new LosslessNumber(filters.customerId) } : {}),
@@ -74,7 +78,7 @@ export const api = {
       ...(kind === 'payments' ? { ...(filters.status ? { status: filters.status } : {}),
         ...(filters.method ? { method: filters.method } : {}),
         ...(filters.from ? { from: filters.from } : {}), ...(filters.to ? { to: filters.to } : {}) } : {}) }
-    const response = await fetch(`/api/v1/companies/${encodeURIComponent(company)}/reports/exports/csv`, {
+    const response = await fetch(`/api/v1/companies/${encodeURIComponent(company)}/reports/exports/${format}`, {
       method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
       headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token }, body: stringify(payload),
     })
@@ -83,7 +87,8 @@ export const api = {
       try { const body = await response.json(); if (typeof body.message === 'string') message = body.message } catch { /* safe fallback */ }
       throw new ApiError(response.status, message)
     }
-    if (!response.headers.get('content-type')?.startsWith('text/csv')) throw new Error('Unexpected export response')
+    const mime = {csv:'text/csv',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pdf:'application/pdf'}[format]
+    if (!response.headers.get('content-type')?.startsWith(mime)) throw new Error('Unexpected export response')
     return response.blob()
   },
   customerStatement: (company: string, customer: string, invoicePage: number, paymentPage: number, signal: AbortSignal) => {
@@ -127,6 +132,12 @@ export const api = {
     return request<PaymentPage>(`/companies/${encodeURIComponent(company)}/payments?${params}`, { signal })
   },
   paymentDetail: (company: string, id: string, signal: AbortSignal) => request<PaymentDetail>(`/companies/${encodeURIComponent(company)}/payments/${encodeURIComponent(id)}`, { signal }),
+  checkPaymentReference: async (company: string, reference: string) => {
+    const token = await csrf()
+    return request<{potentialDuplicate: boolean}>(`/companies/${encodeURIComponent(company)}/payments/reference-check`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token }, body: JSON.stringify({ reference }),
+    })
+  },
   recordPayment: async (company: string, body: RecordPayment, key: string) => {
     const token = await csrf()
     const number = (value: string) => new LosslessNumber(value.trim().replace(/^0+(?=\d)/, ''))

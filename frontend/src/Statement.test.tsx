@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import Statement from './Statement'
 import { api, type CustomerStatement } from './api'
 
-vi.mock('./api', async original => ({ ...(await original<typeof import('./api')>()), api: { customerStatement: vi.fn(), exportReportCsv: vi.fn() } }))
+vi.mock('./api', async original => ({ ...(await original<typeof import('./api')>()), api: { customerStatement: vi.fn(), exportReport: vi.fn() } }))
 const company = { id: '1', code: 'JMX', displayName: 'Jeimax', role: 'VIEWER', permissions: ['REPORT_VIEW'] }
 const basis = { businessDate: '2026-11-04', observedAt: '2026-11-04T08:00:00Z', zone: 'Africa/Dar_es_Salaam', kind: 'CURRENT_BALANCE', currency: 'TZS', from: null, to: null }
 const pagination = {basis, page: '0', size: '20', totalElements: '21', totalPages: '2'}

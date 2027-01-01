@@ -16,13 +16,19 @@ public class ReportExportController {
     public ReportExportController(ReportExportService service) { this.service = service; }
 
     /** POST: exports are sensitive, audited actions and require CSRF protection. */
-    @PostMapping("/csv")
-    public ResponseEntity<byte[]> csv(@PathVariable long companyId, @RequestBody ExportRequest request) {
+    @PostMapping("/{format}")
+    public ResponseEntity<byte[]> export(@PathVariable long companyId, @PathVariable String format, @RequestBody ExportRequest request) {
         if (request == null || request.kind() == null) throw new IllegalArgumentException("Report kind is required");
-        byte[] bytes = service.csv(companyId,request.kind(),request.q(),request.customerId(),
+        byte[] bytes = service.export(companyId,format,request.kind(),request.q(),request.customerId(),
                 Boolean.TRUE.equals(request.overdueOnly()),request.status(),request.method(),request.from(),request.to());
-        return ResponseEntity.ok().contentType(new MediaType("text","csv",java.nio.charset.StandardCharsets.UTF_8))
-                .header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=\"cpdts-report.csv\"")
+        MediaType type = switch (format) {
+            case "csv" -> new MediaType("text","csv",java.nio.charset.StandardCharsets.UTF_8);
+            case "xlsx" -> MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            case "pdf" -> MediaType.APPLICATION_PDF;
+            default -> throw new IllegalArgumentException("Unsupported export format");
+        };
+        return ResponseEntity.ok().contentType(type)
+                .header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=\"cpdts-report." + format + "\"")
                 .header(HttpHeaders.CACHE_CONTROL,"no-store").body(bytes);
     }
 

@@ -1,6 +1,7 @@
 package com.cpdts.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -93,6 +94,23 @@ class PaymentManagementEndpointTest extends CpdtsIntegrationTest {
     // ------------------------------------------------------------------
     // Record: server derivation, numbering, audit, forged fields ignored
     // ------------------------------------------------------------------
+
+    @Test
+    void duplicateReferenceCheckIsAdvisoryAndCompanyScoped() throws Exception {
+        roleMember(OFFICER_JMX_EMAIL, "FINANCE_OFFICER", "JMX");
+        MockHttpSession session=login(OFFICER_JMX_EMAIL,ACTOR_PASSWORD);
+        long jmx=companyId("JMX"),kam=companyId("KAM");
+        long customer=newCustomer("JMX","Reference test","ACTIVE");
+        String token=csrfToken(session);
+        recordPayment(jmx,session,token,customer,"100","BANK_TRANSFER","2026-05-10","REF-A","test");
+        String body="{\"reference\":\" ref-a \"}";
+        mockMvc.perform(post("/api/v1/companies/"+jmx+"/payments/reference-check").session(session).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.potentialDuplicate").value(true));
+        mockMvc.perform(post("/api/v1/companies/"+kam+"/payments/reference-check").session(session).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        recordPayment(jmx,session,csrfToken(session),customer,"100","BANK_TRANSFER","2026-05-10","REF-A","legitimate duplicate");
+    }
 
     @Test
     void financeOfficerRecordsPaymentWithServerDerivedFieldsAndAudit() throws Exception {
